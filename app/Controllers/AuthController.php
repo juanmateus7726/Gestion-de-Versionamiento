@@ -17,25 +17,24 @@ class AuthController extends BaseController
         $password = $this->request->getPost('contrasena');
 
         $model = new UsuarioModel();
-        $usuario = $model->where('correo', $correo)
-        ->where('contrasena', $password)
-        ->first();
+        $usuario = $model->where('correo', $correo)->first();
 
-        if ($usuario) {
+        if ($usuario && password_verify($password, $usuario['contrasena'])) {
             session()->set([
                 'id_usuario' => $usuario['id_usuario'],
-                'nombre' => $usuario['nombre'],
-                'rol' => $usuario['rol'],
-                'logueado' => true
+                'nombre'     => $usuario['nombre'],
+                'rol'        => $usuario['rol'],
+                'logueado'   => true
             ]);
             return redirect()->to('/dashboard');
         }
+
         return redirect()->back()->with('error', 'Credenciales incorrectas');
     }
-    
-        public function logout()
-        {
-            session()->destroy();
-            return redirect()->to('/login');
-        }
+
+    public function logout()
+    {
+        session()->destroy();
+        return redirect()->to('/login');
     }
+}
