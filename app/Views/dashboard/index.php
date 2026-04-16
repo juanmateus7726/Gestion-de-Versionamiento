@@ -118,6 +118,37 @@
 
 </div>
 
+<!-- Actividad reciente (RF-07) -->
+<?php if (!empty($actividad_reciente)): ?>
+<div class="mb-4">
+    <h6 class="text-muted mb-3 small text-uppercase section-header">
+        <i class="bi bi-clock-history me-1"></i> Actividad reciente
+    </h6>
+    <div class="card card-custom">
+        <?php foreach ($actividad_reciente as $i => $act): ?>
+            <div class="p-3 d-flex align-items-center gap-3 <?= $i < count($actividad_reciente) - 1 ? 'border-bottom border-secondary' : '' ?>">
+                <div class="avatar avatar-sm avatar-blue">
+                    <?php
+                    $iconos = [
+                        'repositorio'  => 'folder2',
+                        'rama'         => 'diagram-2',
+                        'commit'       => 'cloud-upload',
+                        'pull_request' => 'git',
+                    ];
+                    $icono = $iconos[$act['modulo']] ?? 'activity';
+                    ?>
+                    <i class="bi bi-<?= $icono ?>"></i>
+                </div>
+                <div class="flex-grow-1">
+                    <div class="text-body-primary small"><?= esc($act['accion']) ?></div>
+                    <small class="text-muted"><?= $act['fecha'] ?></small>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- Flujo del sistema -->
 <div class="row g-4">
     <div class="col-md-12">

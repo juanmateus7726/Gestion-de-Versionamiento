@@ -25,15 +25,28 @@
         </small>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= base_url('/pull-requests/' . $repositorio['id_repositorio']) ?>"
-           class="btn btn-outline-warning btn-sm">
-            <i class="bi bi-git me-1"></i> Pull Requests
-        </a>
+    <a href="<?= base_url('/pull-requests/' . $repositorio['id_repositorio']) ?>"
+       class="btn btn-outline-warning btn-sm">
+        <i class="bi bi-git me-1"></i> Pull Requests
+    </a>
+    <?php if (in_array($rol_en_repo, ['dueño', 'colaborador'])): ?>
         <a href="<?= base_url('/ramas/crear/' . $repositorio['id_repositorio']) ?>"
            class="btn btn-outline-info btn-sm">
             <i class="bi bi-plus-lg me-1"></i> Nueva Rama
         </a>
-    </div>
+    <?php endif; ?>
+    <?php if ($rol_en_repo === 'dueño'): ?>
+        <a href="<?= base_url('/repositorios/editar/' . $repositorio['id_repositorio']) ?>"
+           class="btn btn-outline-light btn-sm">
+            <i class="bi bi-pencil me-1"></i> Editar
+        </a>
+        <a href="<?= base_url('/colaboradores/' . $repositorio['id_repositorio']) ?>"
+           class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-people me-1"></i> Colaboradores
+        </a>
+    <?php endif; ?>
+</div>
+
 </div>
 
 <?php if (session()->getFlashdata('success')): ?>
@@ -71,17 +84,24 @@
                         </small>
                     </div>
                     <div class="d-flex gap-2">
-                        <a href="<?= base_url('/commits/crear/' . $rama['id_rama']) ?>"
-                           class="btn btn-sm btn-outline-warning">
-                            <i class="bi bi-cloud-upload me-1"></i> Commit
-                        </a>
-                        <?php if (!$rama['es_principal']): ?>
-                            <a href="<?= base_url('/pull-requests/crear?id_rama_origen=' . $rama['id_rama'] . '&id_repositorio=' . $repositorio['id_repositorio']) ?>"
-                               class="btn btn-sm btn-outline-success">
-                                <i class="bi bi-git me-1"></i> Pull Request
-                            </a>
-                        <?php endif; ?>
-                    </div>
+    <?php if (in_array($rol_en_repo, ['dueño', 'colaborador'])): ?>
+        <a href="<?= base_url('/commits/crear/' . $rama['id_rama']) ?>"
+           class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-cloud-upload me-1"></i> Commit
+        </a>
+        <?php if (!$rama['es_principal']): ?>
+            <a href="<?= base_url('/pull-requests/crear?id_rama_origen=' . $rama['id_rama'] . '&id_repositorio=' . $repositorio['id_repositorio']) ?>"
+               class="btn btn-sm btn-outline-success">
+                <i class="bi bi-git me-1"></i> Pull Request
+            </a>
+        <?php endif; ?>
+    <?php endif; ?>
+    <a href="<?= base_url('/commits/' . $rama['id_rama']) ?>"
+       class="btn btn-sm btn-outline-light">
+        <i class="bi bi-clock-history me-1"></i> Historial
+    </a>
+</div>
+
                 </div>
             </div>
         <?php endforeach; ?>

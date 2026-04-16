@@ -1,26 +1,5 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Models/PullRequestModel.php
-|==========================================================================
-| Se comunica con la tabla 'pull_requests' de la base de datos.
-|
-| ESTADOS POSIBLES (campo 'estado'):
-|   'abierto'   → recién creado, esperando revisión
-|   'aprobado'  → revisado y aprobado, listo para fusionar
-|   'rechazado' → revisado y rechazado
-|   'fusionado' → las ramas fueron fusionadas
-|   'conflicto' → se detectaron conflictos al intentar fusionar
-|
-| CONEXIÓN EN EL SISTEMA:
-|   BD (tabla: pull_requests)
-|     ↑↓
-|   PullRequestModel   ← este archivo
-|     ↑↓
-|   PullRequestController
-|==========================================================================
-*/
 
 namespace App\Models;
 
@@ -45,14 +24,6 @@ class PullRequestModel extends Model
 
     protected $useTimestamps = false;
 
-    /*
-    |==========================================================================
-    | obtenerConDetalles($id_repositorio)
-    |==========================================================================
-    | Lista los PRs de un repositorio con nombres de ramas y del autor.
-    | Hace JOINs para traer info legible en vez de solo IDs.
-    |==========================================================================
-    */
     public function obtenerConDetalles(int $id_repositorio): array
     {
         return $this->db->table('pull_request pr')
@@ -66,13 +37,6 @@ class PullRequestModel extends Model
             ->getResultArray();
     }
 
-    /*
-    |==========================================================================
-    | obtenerUnoConDetalles($id)
-    |==========================================================================
-    | Devuelve UN pull request con todos sus datos relacionados.
-    |==========================================================================
-    */
     public function obtenerUnoConDetalles(int $id): ?array
     {
         $result = $this->db->table('pull_request pr')
@@ -87,50 +51,82 @@ class PullRequestModel extends Model
         return $result ?: null;
     }
 
-    /*
-    |==========================================================================
-    | detectarConflicto($id_rama_origen, $id_rama_destino)
-    |==========================================================================
-    | Simula la detección de conflictos (RF-09).
-    |
-    | LÓGICA:
-    | Hay conflicto si AMBAS ramas tienen commits registrados.
-    | Esto simula el escenario donde ambas ramas evolucionaron
-    | de forma independiente y podrían tener cambios incompatibles.
-    |
-    | RETORNA: true si hay conflicto, false si no
-    |==========================================================================
-    */
-    /*
-    |==========================================================================
-    | obtenerTodosDelUsuario($id_usuario)
-    |==========================================================================
-    | Lista todos los PRs de todos los repositorios del usuario.
-    |==========================================================================
-    */
     public function obtenerTodosDelUsuario(int $id_usuario): array
     {
-        return $this->db->table('pull_request pr')
+        // PRs de repos propios
+        $propios = $this->db->table('pull_request pr')
             ->select('pr.*, u.nombre AS nombre_autor, ro.nombre AS rama_origen, rd.nombre AS rama_destino, rep.nombre AS nombre_repositorio')
-            ->join('usuarios u',      'u.id_usuario = pr.id_usuario')
-            ->join('ramas ro',        'ro.id_rama = pr.id_rama_origen')
-            ->join('ramas rd',        'rd.id_rama = pr.id_rama_destino')
-            ->join('repositorios rep','rep.id_repositorio = pr.id_repositorio')
+            ->join('usuarios u',       'u.id_usuario = pr.id_usuario')
+            ->join('ramas ro',         'ro.id_rama = pr.id_rama_origen')
+            ->join('ramas rd',         'rd.id_rama = pr.id_rama_destino')
+            ->join('repositorios rep', 'rep.id_repositorio = pr.id_repositorio')
             ->where('rep.id_usuario', $id_usuario)
             ->orderBy('pr.fecha_creacion', 'DESC')
             ->get()
             ->getResultArray();
+
+        // PRs de repos donde es colaborador o revisor
+        $colaborados = $this->db->table('pull_request pr')
+            ->select('pr.*, u.nombre AS nombre_autor, ro.nombre AS rama_origen, rd.nombre AS rama_destino, rep.nombre AS nombre_repositorio')
+            ->join('usuarios u',       'u.id_usuario = pr.id_usuario')
+            ->join('ramas ro',         'ro.id_rama = pr.id_rama_origen')
+            ->join('ramas rd',         'rd.id_rama = pr.id_rama_destino')
+            ->join('repositorios rep', 'rep.id_repositorio = pr.id_repositorio')
+            ->join('colaboradores c',  'c.id_repositorio = rep.id_repositorio')
+            ->where('c.id_usuario', $id_usuario)
+            ->orderBy('pr.fecha_creacion', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        // Combinar y eliminar duplicados por id_pull_request
+        $todos = array_merge($propios, $colaborados);
+        $unicos = [];
+        $ids    = [];
+        foreach ($todos as $pr) {
+            if (!in_array($pr['id_pull_request'], $ids)) {
+                $ids[]    = $pr['id_pull_request'];
+                $unicos[] = $pr;
+            }
+        }
+
+        return $unicos;
     }
 
     public function detectarConflicto(int $id_rama_origen, int $id_rama_destino): bool
     {
         $db = \Config\Database::connect();
 
-        $commits_origen  = $db->table('commits')->where('id_rama', $id_rama_origen)->countAllResults();
-        $commits_destino = $db->table('commits')->where('id_rama', $id_rama_destino)->countAllResults();
+        // Obtener la fecha de creación de la rama origen
+        $rama_origen = $db->table('ramas')
+                          ->where('id_rama', $id_rama_origen)
+                          ->get()
+                          ->getRowArray();
 
-        // Hay conflicto cuando ambas ramas tienen commits
-        // (ambas "evolucionaron" de forma independiente)
-        return $commits_origen > 0 && $commits_destino > 0;
+        if (!$rama_origen) return false;
+
+        $fecha_creacion_rama = $rama_origen['fecha_creacion'] ?? null;
+
+        // Si la rama no tiene fecha registrada, no podemos determinar conflicto
+        if (empty($fecha_creacion_rama)) return false;
+
+        // Commits en la rama ORIGEN (feature)
+        $commits_origen = $db->table('commits')
+            ->where('id_rama', $id_rama_origen)
+            ->countAllResults();
+
+        // Si la rama origen no tiene commits, no hay nada que fusionar → sin conflicto
+        if ($commits_origen === 0) return false;
+
+        // Commits en la rama DESTINO (main) hechos DESPUÉS de que se creó la rama origen
+        // Usamos query directo para evitar problemas de formato con el query builder
+        $query = $db->query(
+            "SELECT COUNT(*) AS total FROM commits WHERE id_rama = ? AND fecha_creacion > ?",
+            [$id_rama_destino, $fecha_creacion_rama]
+        );
+        $commits_nuevos_destino = (int) $query->getRow()->total;
+
+        // CONFLICTO: la rama destino (main) tuvo cambios DESPUÉS de que se creó
+        // la rama origen. Significa que main evolucionó mientras trabajabas en tu rama.
+        return $commits_nuevos_destino > 0;
     }
 }

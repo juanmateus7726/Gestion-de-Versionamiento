@@ -1,68 +1,15 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Controllers/RepositorioController.php
-|==========================================================================
-| ¿QUÉ HACE ESTE CONTROLLER?
-| Controla todas las acciones del módulo de Repositorios:
-|   - Listar los repositorios del usuario logueado
-|   - Mostrar el formulario de crear
-|   - Guardar un repositorio nuevo (+ crear rama main automáticamente)
-|   - Ver el detalle de un repositorio (con sus ramas)
-|
-| FLUJO DEL MÓDULO:
-|
-|   Usuario en Dashboard → clic en "Repositorios"
-|         ↓
-|   GET /repositorios → index() → lista todos sus repositorios
-|         ↓
-|   Clic en "+ Nuevo Repositorio"
-|         ↓
-|   GET /repositorios/crear → crear() → muestra el formulario
-|         ↓
-|   Llena el form y envía
-|         ↓
-|   POST /repositorios/guardar → guardar() → guarda en BD
-|                                           → crea rama main automáticamente
-|                                           → redirige al detalle
-|         ↓
-|   GET /repositorios/detalle/{id} → detalle() → muestra ramas del repo
-|
-| CONEXIÓN CON OTROS ARCHIVOS:
-|   ← Routes.php           (define qué URL ejecuta cada método)
-|   ← RepositorioModel.php (consulta la tabla 'repositorios' en la BD)
-|   ← RamaModel.php        (consulta la tabla 'ramas' en la BD)
-|   → repositorios/index.php   (vista: lista de repositorios)
-|   → repositorios/crear.php   (vista: formulario nuevo repositorio)
-|   → repositorios/detalle.php (vista: detalle con ramas)
-|==========================================================================
-*/
-
 namespace App\Controllers;
 
 use App\Models\RepositorioModel;
 use App\Models\RamaModel;
+use App\Models\ColaboradorModel;
+use App\Models\ActividadModel;
 
 class RepositorioController extends BaseController
 {
-    /*
-    |==========================================================================
-    | verificarSesion() — MÉTODO PRIVADO DE SEGURIDAD
-    |==========================================================================
-    | ¿QUÉ HACE?
-    | Verifica si el usuario tiene una sesión activa.
-    | Si NO está logueado, lo redirige al login.
-    | Se llama al inicio de CADA método público para proteger las páginas.
-    |
-    | ¿POR QUÉ ES PRIVATE?
-    | Porque es un método interno, no debería ser accesible desde una URL.
-    |
-    | RETORNA:
-    |   - redirect() hacia /login si NO hay sesión
-    |   - null si SÍ hay sesión (todo bien, puede continuar)
-    |==========================================================================
-    */
+
     private function verificarSesion()
     {
         // session()->get('logueado') → devuelve true si hay sesión, NULL si no
@@ -75,21 +22,21 @@ class RepositorioController extends BaseController
         return null;
     }
 
-    /*
-    |==========================================================================
-    | MÉTODO: index()
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA?
-    |   GET /repositorios
-    |
-    | ¿QUÉ HACE?
-    |   Busca en la BD todos los repositorios del usuario logueado
-    |   y los pasa a la vista para mostrarlos en pantalla.
-    |
-    | CONSULTA SQL QUE SE GENERA:
-    |   SELECT * FROM repositorios WHERE id_usuario = {id del usuario}
-    |==========================================================================
-    */
+
+    public function publico()
+    {
+        $repoModel    = new RepositorioModel();
+        $repositorios = $repoModel->where('visibilidad', 'public')
+                                  ->orderBy('fecha_creacion', 'DESC')
+                                  ->findAll();
+
+        $datos = [
+            'title'        => 'Repositorios Públicos — Git',
+            'repositorios' => $repositorios,
+        ];
+        return view('repositorios/publico', $datos);
+    }
+
     public function index()
     {
         // 1. Verificamos que haya sesión activa
@@ -103,10 +50,7 @@ class RepositorioController extends BaseController
         //    session()->get('id_usuario') → el ID que guardamos en la sesión al hacer login
         //    where('id_usuario', ...) → solo trae los repos de ESTE usuario
         //    findAll() → ejecuta el SELECT y devuelve un arreglo con todos los resultados
-        $repositorios = $model
-            ->where('id_usuario', session()->get('id_usuario'))
-            ->orderBy('fecha_creacion', 'DESC') // los más recientes primero
-            ->findAll();
+        $repositorios = $model->obtenerTodosAccesibles((int) session()->get('id_usuario'));
 
         // 4. Pasamos los datos a la vista
         //    'title' → para el <title> del HTML (en el layout)
@@ -119,18 +63,7 @@ class RepositorioController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | MÉTODO: crear()
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA?
-    |   GET /repositorios/crear
-    |
-    | ¿QUÉ HACE?
-    |   Solo muestra el formulario para crear un repositorio.
-    |   No procesa nada todavía (eso lo hace guardar()).
-    |==========================================================================
-    */
+
     public function crear()
     {
         $redir = $this->verificarSesion();
@@ -141,26 +74,7 @@ class RepositorioController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | MÉTODO: guardar()
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA?
-    |   POST /repositorios/guardar (cuando el usuario envía el formulario)
-    |
-    | ¿QUÉ HACE?
-    |   1. Recoge los datos del formulario
-    |   2. Valida que el nombre no esté vacío
-    |   3. Guarda el repositorio en la tabla 'repositorios'
-    |   4. Crea automáticamente la rama 'main' en la tabla 'ramas'
-    |   5. Redirige al detalle del repositorio recién creado
-    |
-    | DATOS DEL FORMULARIO (app/Views/repositorios/crear.php):
-    |   nombre      → nombre del repositorio
-    |   descripcion → descripción opcional
-    |   visibilidad → 'public' o 'private'
-    |==========================================================================
-    */
+
     public function guardar()
     {
         $redir = $this->verificarSesion();
@@ -214,27 +128,18 @@ class RepositorioController extends BaseController
         // PASO 4: Redirigir al detalle del repositorio
         // ----------------------------------------------------------------
         // ->with('success', '...') → flashdata de éxito para mostrar en la vista
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar(
+            'Creó el repositorio "' . $nombre . '"',
+            'repositorio',
+            $id_repositorio
+        );
+
         return redirect()->to(base_url('/repositorios/detalle/' . $id_repositorio))
                          ->with('success', 'Repositorio creado. La rama main fue generada automáticamente.');
     }
 
-    /*
-    |==========================================================================
-    | MÉTODO: detalle($id)
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA?
-    |   GET /repositorios/detalle/{id}
-    |   Ejemplo: /repositorios/detalle/3 → muestra el repositorio con id=3
-    |
-    | ¿QUÉ HACE?
-    |   1. Busca el repositorio en la BD por su ID
-    |   2. Busca todas las ramas que pertenecen a ese repositorio
-    |   3. Pasa todo a la vista para mostrarlo
-    |
-    | PARÁMETRO:
-    |   $id → viene de la URL, capturado por Routes.php con (:num)
-    |==========================================================================
-    */
+
     public function detalle(int $id)
     {
         $redir = $this->verificarSesion();
@@ -254,9 +159,15 @@ class RepositorioController extends BaseController
         }
 
         // Seguridad: verificar que este repositorio le pertenece al usuario logueado
-        if ($repositorio['id_usuario'] != session()->get('id_usuario')) {
+        $id_usuario = (int) session()->get('id_usuario');
+        $esDueno    = $repositorio['id_usuario'] == $id_usuario;
+
+        $colaboradorModel = new ColaboradorModel();
+        $rolEnRepo        = $colaboradorModel->obtenerRolEnRepo($id_usuario, $id);
+
+        if (!$esDueno && !$rolEnRepo) {
             return redirect()->to(base_url('/repositorios'))
-                             ->with('error', 'No tienes permiso para ver ese repositorio.');
+                            ->with('error', 'No tienes permiso para ver ese repositorio.');
         }
 
         // Buscar todas las ramas de este repositorio
@@ -272,22 +183,71 @@ class RepositorioController extends BaseController
             'title'       => esc($repositorio['nombre']) . ' — Git',
             'repositorio' => $repositorio,
             'ramas'       => $ramas,
+            'es_dueno'    => $esDueno,
+            'rol_en_repo' => $esDueno ? 'dueño' : $rolEnRepo,
         ];
         $datos['content'] = view('repositorios/detalle', $datos);
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | MÉTODO: eliminar($id)
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA?
-    |   GET /repositorios/eliminar/{id}
-    |
-    | ¿QUÉ HACE?
-    |   Elimina el repositorio de la BD (después de verificar que sea del usuario)
-    |==========================================================================
-    */
+
+    public function editar(int $id)
+    {
+        $redir = $this->verificarSesion();
+        if ($redir) return $redir;
+
+        $repoModel   = new RepositorioModel();
+        $repositorio = $repoModel->find($id);
+
+        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
+            return redirect()->to(base_url('/repositorios'))
+                             ->with('error', 'No tienes permiso para editar ese repositorio.');
+        }
+
+        $datos = [
+            'title'       => 'Editar Repositorio — Git',
+            'repositorio' => $repositorio,
+        ];
+        $datos['content'] = view('repositorios/editar', $datos);
+        return view('layouts/main', $datos);
+    }
+
+    public function actualizar(int $id)
+    {
+        $redir = $this->verificarSesion();
+        if ($redir) return $redir;
+
+        $repoModel   = new RepositorioModel();
+        $repositorio = $repoModel->find($id);
+
+        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
+            return redirect()->to(base_url('/repositorios'));
+        }
+
+        $nombre = trim($this->request->getPost('nombre'));
+        if (empty($nombre)) {
+            return redirect()->to(base_url('/repositorios/editar/' . $id))
+                             ->withInput()
+                             ->with('error', 'El nombre del repositorio es obligatorio.');
+        }
+
+        $repoModel->update($id, [
+            'nombre'      => $nombre,
+            'descripcion' => $this->request->getPost('descripcion'),
+            'visibilidad' => $this->request->getPost('visibilidad'),
+        ]);
+
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar(
+            'Editó el repositorio "' . $nombre . '"',
+            'repositorio',
+            $id
+        );
+
+        return redirect()->to(base_url('/repositorios/detalle/' . $id))
+                         ->with('success', 'Repositorio actualizado correctamente.');
+    }
+
     public function eliminar(int $id)
     {
         $redir = $this->verificarSesion();
@@ -302,6 +262,13 @@ class RepositorioController extends BaseController
         }
 
         // delete($id) → DELETE FROM repositorios WHERE id_repositorio = $id
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar(
+            'Eliminó el repositorio "' . $repositorio['nombre'] . '"',
+            'repositorio',
+            $id
+        );
+
         $repoModel->delete($id);
 
         return redirect()->to(base_url('/repositorios'))

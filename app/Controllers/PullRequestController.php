@@ -1,36 +1,13 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Controllers/PullRequestController.php
-|==========================================================================
-| Controla el flujo completo de Pull Requests (RF-06, RF-09, RF-10).
-|
-| FLUJO:
-|   Detalle del repositorio → clic en "Pull Request" en una rama feature
-|         ↓
-|   GET /pull-requests/crear → crear() → formulario
-|         ↓
-|   POST /pull-requests/guardar → guardar() → crea el PR
-|                                           → detecta conflictos (RF-09)
-|         ↓
-|   GET /pull-requests/{id_repositorio} → index() → lista PRs del repositorio
-|         ↓
-|   GET /pull-requests/detalle/{id} → detalle() → ver PR completo
-|         ↓
-|   GET /pull-requests/aprobar/{id}  → aprobar()  → cambia estado a 'aprobado'
-|   GET /pull-requests/rechazar/{id} → rechazar() → cambia estado a 'rechazado'
-|   GET /pull-requests/fusionar/{id} → fusionar() → verifica conflictos y fusiona
-|   GET /pull-requests/resolver/{id} → resolver() → marca conflicto como resuelto (RF-10)
-|==========================================================================
-*/
-
 namespace App\Controllers;
 
 use App\Models\PullRequestModel;
 use App\Models\RamaModel;
 use App\Models\RepositorioModel;
 use App\Models\CommitModel;
+use App\Models\RevisionModel;
+use App\Models\ActividadModel;
 
 class PullRequestController extends BaseController
 {
@@ -42,13 +19,7 @@ class PullRequestController extends BaseController
         return null;
     }
 
-    /*
-    |==========================================================================
-    | todos() — Listar todos los PRs del usuario (vista global)
-    |==========================================================================
-    | GET /pull-requests
-    |==========================================================================
-    */
+
     public function todos()
     {
         $redir = $this->verificarSesion();
@@ -65,13 +36,7 @@ class PullRequestController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | index($id_repositorio) — Listar los PRs de un repositorio
-    |==========================================================================
-    | GET /pull-requests/{id_repositorio}
-    |==========================================================================
-    */
+
     public function index(int $id_repositorio)
     {
         $redir = $this->verificarSesion();
@@ -80,9 +45,15 @@ class PullRequestController extends BaseController
         $repoModel   = new RepositorioModel();
         $repositorio = $repoModel->find($id_repositorio);
 
-        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
+        $id_usuario = (int) session()->get('id_usuario');
+        $esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+        $colaboradorModel = new \App\Models\ColaboradorModel();
+        $rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $id_repositorio) : null;
+
+        if (!$repositorio || (!$esDueno && !$rolEnRepo)) {
             return redirect()->to(base_url('/repositorios'))
-                             ->with('error', 'Repositorio no encontrado.');
+                                ->with('error', 'Repositorio no encontrado.');
         }
 
         $prModel     = new PullRequestModel();
@@ -97,13 +68,7 @@ class PullRequestController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | crear() — Formulario de nuevo Pull Request
-    |==========================================================================
-    | GET /pull-requests/crear?id_rama_origen=X&id_repositorio=Y
-    |==========================================================================
-    */
+
     public function crear()
     {
         $redir = $this->verificarSesion();
@@ -115,16 +80,24 @@ class PullRequestController extends BaseController
         $repoModel   = new RepositorioModel();
         $repositorio = $repoModel->find($id_repositorio);
 
-        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
-            return redirect()->to(base_url('/repositorios'))
-                             ->with('error', 'Repositorio no encontrado.');
-        }
+        $id_usuario = (int) session()->get('id_usuario');
+$esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+$colaboradorModel = new \App\Models\ColaboradorModel();
+$rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $repositorio['id_repositorio']) : null;
+
+if (!$repositorio || (!$esDueno && $rolEnRepo !== 'colaborador')) {
+    return redirect()->to(base_url('/repositorios'))
+                        ->with('error', 'No tienes permiso para crear Pull Requests aquí.');
+}
+
+
 
         // Obtener todas las ramas del repositorio para los selects
         $ramaModel = new RamaModel();
         $ramas     = $ramaModel->where('id_repositorio', $id_repositorio)
-                               ->orderBy('es_principal', 'DESC')
-                               ->findAll();
+                                ->orderBy('es_principal', 'DESC')
+                                ->findAll();
 
         $datos = [
             'title'          => 'Nuevo Pull Request — Git',
@@ -136,20 +109,7 @@ class PullRequestController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | guardar() — Crear el Pull Request
-    |==========================================================================
-    | POST /pull-requests/guardar
-    |
-    | ¿QUÉ HACE?
-    |   1. Valida los datos del formulario
-    |   2. Verifica que origen != destino
-    |   3. Detecta conflictos (RF-09): si AMBAS ramas tienen commits
-    |   4. Guarda el PR con el estado correspondiente
-    |   5. Registra la actividad
-    |==========================================================================
-    */
+
     public function guardar()
     {
         $redir = $this->verificarSesion();
@@ -166,15 +126,15 @@ class PullRequestController extends BaseController
         // Validar título
         if (empty($titulo)) {
             return redirect()->to($url_crear)
-                             ->withInput()
-                             ->with('error', 'El título del Pull Request es obligatorio.');
+                                ->withInput()
+                                ->with('error', 'El título del Pull Request es obligatorio.');
         }
 
         // Validar que origen y destino sean diferentes
         if ($id_rama_origen === $id_rama_destino) {
             return redirect()->to($url_crear)
-                             ->withInput()
-                             ->with('error', 'La rama de origen y destino no pueden ser la misma.');
+                                ->withInput()
+                                ->with('error', 'La rama de origen y destino no pueden ser la misma.');
         }
 
         // Verificar que no exista ya un PR abierto con el mismo origen→destino
@@ -187,8 +147,8 @@ class PullRequestController extends BaseController
 
         if ($pr_existente) {
             return redirect()->to($url_crear)
-                             ->withInput()
-                             ->with('error', 'Ya existe un Pull Request abierto entre estas dos ramas.');
+                                ->withInput()
+                                ->with('error', 'Ya existe un Pull Request abierto entre estas dos ramas.');
         }
 
         // Detectar conflictos (RF-09): si ambas ramas tienen commits → estado 'conflicto'
@@ -213,17 +173,17 @@ class PullRequestController extends BaseController
             ? 'Pull Request creado. Se detectaron posibles conflictos entre las ramas.'
             : 'Pull Request creado correctamente.';
 
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar(
+            'Abrió el Pull Request "' . $titulo . '"',
+            'pull_request',
+            $id_pr
+        );
+
         return redirect()->to(base_url('/pull-requests/detalle/' . $id_pr))
-                         ->with($tipo, $mensaje);
+                            ->with($tipo, $mensaje);
     }
 
-    /*
-    |==========================================================================
-    | detalle($id) — Ver un Pull Request
-    |==========================================================================
-    | GET /pull-requests/detalle/{id}
-    |==========================================================================
-    */
     public function detalle(int $id)
     {
         $redir = $this->verificarSesion();
@@ -234,37 +194,40 @@ class PullRequestController extends BaseController
 
         if (!$pr) {
             return redirect()->to(base_url('/repositorios'))
-                             ->with('error', 'Pull Request no encontrado.');
+                                ->with('error', 'Pull Request no encontrado.');
         }
 
         $repoModel   = new RepositorioModel();
         $repositorio = $repoModel->find($pr['id_repositorio']);
 
-        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
+        $id_usuario = (int) session()->get('id_usuario');
+        $esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+        $colaboradorModel = new \App\Models\ColaboradorModel();
+        $rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $pr['id_repositorio']) : null;
+
+        if (!$repositorio || (!$esDueno && !$rolEnRepo)) {
             return redirect()->to(base_url('/repositorios'));
         }
 
         // Traer los commits de la rama origen para mostrar en el detalle
         $commitModel    = new CommitModel();
         $commits_origen = $commitModel->obtenerPorRama($pr['id_rama_origen']);
+        $revisionModel  = new \App\Models\RevisionModel();
+        $revisiones     = $revisionModel->obtenerPorPR($id);
 
         $datos = [
             'title'          => 'PR: ' . esc($pr['titulo']),
             'pr'             => $pr,
             'repositorio'    => $repositorio,
             'commits_origen' => $commits_origen,
+            'revisiones'     => $revisiones,
         ];
         $datos['content'] = view('pull_requests/detalle', $datos);
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | aprobar($id) — Aprobar un Pull Request
-    |==========================================================================
-    | GET /pull-requests/aprobar/{id}
-    |==========================================================================
-    */
+
     public function aprobar(int $id)
     {
         $redir = $this->verificarSesion();
@@ -272,6 +235,20 @@ class PullRequestController extends BaseController
 
         $prModel = new PullRequestModel();
         $pr      = $prModel->find($id);
+        $repoModel   = new RepositorioModel();
+$repositorio = $repoModel->find($pr['id_repositorio']);
+
+$id_usuario = (int) session()->get('id_usuario');
+$esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+$colaboradorModel = new \App\Models\ColaboradorModel();
+$rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $pr['id_repositorio']) : null;
+
+if (!$esDueno && $rolEnRepo !== 'revisor') {
+    return redirect()->back()
+                        ->with('error', 'Solo el dueño o un revisor pueden aprobar/rechazar Pull Requests.');
+}
+
 
         if (!$pr || !in_array($pr['estado'], ['abierto', 'conflicto'])) {
             return redirect()->back()->with('error', 'Este Pull Request no puede ser aprobado.');
@@ -279,47 +256,70 @@ class PullRequestController extends BaseController
 
         $prModel->update($id, ['estado' => 'aprobado']);
 
+        $revisionModel = new RevisionModel();
+        $revisionModel->insert([
+            'id_pull_request' => $id,
+            'id_usuario'      => session()->get('id_usuario'),
+            'decision'        => 'aprobado',
+            'comentario'      => null,
+            'fecha'           => date('Y-m-d H:i:s'),
+        ]);
+
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar('Aprobó el Pull Request #' . $id, 'pull_request', $id);
+
         return redirect()->to(base_url('/pull-requests/detalle/' . $id))
-                         ->with('success', 'Pull Request aprobado. Ahora puede ser fusionado.');
+                            ->with('success', 'Pull Request aprobado. Ahora puede ser fusionado.');
+
     }
 
-    /*
-    |==========================================================================
-    | rechazar($id) — Rechazar un Pull Request
-    |==========================================================================
-    | GET /pull-requests/rechazar/{id}
-    |==========================================================================
-    */
+
     public function rechazar(int $id)
-    {
-        $redir = $this->verificarSesion();
-        if ($redir) return $redir;
+{
+    $redir = $this->verificarSesion();
+    if ($redir) return $redir;
 
-        $prModel = new PullRequestModel();
-        $pr      = $prModel->find($id);
+    $prModel = new PullRequestModel();
+    $pr      = $prModel->find($id);
 
-        if (!$pr || !in_array($pr['estado'], ['abierto', 'aprobado', 'conflicto'])) {
-            return redirect()->back()->with('error', 'Este Pull Request no puede ser rechazado.');
-        }
+    $repoModel   = new RepositorioModel();
+    $repositorio = $repoModel->find($pr['id_repositorio']);
 
-        $prModel->update($id, ['estado' => 'rechazado']);
+    $id_usuario = (int) session()->get('id_usuario');
+    $esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
 
-        return redirect()->to(base_url('/pull-requests/detalle/' . $id))
-                         ->with('success', 'Pull Request rechazado.');
+    $colaboradorModel = new \App\Models\ColaboradorModel();
+    $rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $pr['id_repositorio']) : null;
+
+    if (!$esDueno && $rolEnRepo !== 'revisor') {
+        return redirect()->back()
+                            ->with('error', 'Solo el dueño o un revisor pueden aprobar/rechazar Pull Requests.');
     }
 
-    /*
-    |==========================================================================
-    | fusionar($id) — Fusionar un Pull Request
-    |==========================================================================
-    | GET /pull-requests/fusionar/{id}
-    |
-    | LÓGICA:
-    |   - Solo se puede fusionar si el estado es 'aprobado'
-    |   - Si tiene conflicto activo, debe resolverse primero (RF-10)
-    |   - Al fusionar: cambia estado a 'fusionado'
-    |==========================================================================
-    */
+    if (!$pr || !in_array($pr['estado'], ['abierto', 'aprobado', 'conflicto'])) {
+        return redirect()->back()->with('error', 'Este Pull Request no puede ser rechazado.');
+    }
+
+    $prModel->update($id, ['estado' => 'rechazado']);
+
+    $revisionModel = new RevisionModel();
+    $revisionModel->insert([
+        'id_pull_request' => $id,
+        'id_usuario'      => session()->get('id_usuario'),
+        'decision'        => 'rechazado',
+        'comentario'      => null,
+        'fecha'           => date('Y-m-d H:i:s'),
+    ]);
+
+    $actividadModel = new ActividadModel();
+    $actividadModel->registrar('Rechazó el Pull Request #' . $id, 'pull_request', $id);
+
+    return redirect()->to(base_url('/pull-requests/detalle/' . $id))
+                        ->with('success', 'Pull Request rechazado.');
+}
+
+
+
     public function fusionar(int $id)
     {
         $redir = $this->verificarSesion();
@@ -335,25 +335,36 @@ class PullRequestController extends BaseController
         // Verificar que esté aprobado
         if ($pr['estado'] !== 'aprobado') {
             return redirect()->to(base_url('/pull-requests/detalle/' . $id))
-                             ->with('error', 'El Pull Request debe estar aprobado antes de fusionar.');
+                                ->with('error', 'El Pull Request debe estar aprobado antes de fusionar.');
         }
 
+        // Obtener nombres de ramas para el mensaje del merge commit
+        $ramaModel  = new RamaModel();
+        $ramaOrigen = $ramaModel->find($pr['id_rama_origen']);
+
+        // Simular el merge: crear un commit en la rama DESTINO (main)
+        // que representa la integración de los cambios
+        $commitModel = new CommitModel();
+        $mensajeMerge = "Merge branch '" . ($ramaOrigen['nombre'] ?? 'feature') . "' into main";
+        $commitModel->insert([
+            'id_rama'        => $pr['id_rama_destino'],
+            'id_usuario'     => session()->get('id_usuario'),
+            'mensaje'        => $mensajeMerge,
+            'hash_unico'     => CommitModel::generarHash($mensajeMerge, (int) session()->get('id_usuario')),
+            'fecha_creacion' => date('Y-m-d H:i:s'),
+        ]);
+
+        // Marcar el PR como fusionado
         $prModel->update($id, ['estado' => 'fusionado']);
 
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar('Fusionó el Pull Request #' . $id, 'pull_request', $id);
+
         return redirect()->to(base_url('/pull-requests/detalle/' . $id))
-                         ->with('success', 'Pull Request fusionado correctamente. Las ramas han sido integradas.');
+                            ->with('success', 'Pull Request fusionado correctamente. Los cambios fueron integrados a main.');
     }
 
-    /*
-    |==========================================================================
-    | resolver($id) — Resolver conflicto manualmente (RF-10)
-    |==========================================================================
-    | GET /pull-requests/resolver/{id}
-    |
-    | Marca el conflicto como resuelto manualmente.
-    | Después de esto el PR puede ser aprobado y fusionado.
-    |==========================================================================
-    */
+
     public function resolver(int $id)
     {
         $redir = $this->verificarSesion();
@@ -370,6 +381,57 @@ class PullRequestController extends BaseController
         $prModel->update($id, ['estado' => 'abierto']);
 
         return redirect()->to(base_url('/pull-requests/detalle/' . $id))
-                         ->with('success', 'Conflicto resuelto. Ahora puedes aprobar y fusionar el Pull Request.');
+                            ->with('success', 'Conflicto resuelto. Ahora puedes aprobar y fusionar el Pull Request.');
+    }
+
+
+    public function comentar(int $id)
+    {
+        $redir = $this->verificarSesion();
+        if ($redir) return $redir;
+
+        $prModel = new PullRequestModel();
+        $pr      = $prModel->find($id);
+
+        if (!$pr) {
+            return redirect()->to(base_url('/repositorios'))
+                                ->with('error', 'Pull Request no encontrado.');
+        }
+
+        $repoModel   = new RepositorioModel();
+        $repositorio = $repoModel->find($pr['id_repositorio']);
+
+        $id_usuario = (int) session()->get('id_usuario');
+        $esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+        $colaboradorModel = new \App\Models\ColaboradorModel();
+        $rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $pr['id_repositorio']) : null;
+
+        if (!$esDueno && !in_array($rolEnRepo, ['revisor', 'colaborador'])) {
+            return redirect()->back()
+                                ->with('error', 'No tienes permiso para comentar en este Pull Request.');
+        }
+
+        $comentario = trim($this->request->getPost('comentario'));
+
+        if (empty($comentario)) {
+            return redirect()->to(base_url('/pull-requests/detalle/' . $id))
+                                ->with('error', 'El comentario no puede estar vacío.');
+        }
+
+        $revisionModel = new RevisionModel();
+        $revisionModel->insert([
+            'id_pull_request' => $id,
+            'id_usuario'      => $id_usuario,
+            'decision'        => 'comentario',
+            'comentario'      => $comentario,
+            'fecha'           => date('Y-m-d H:i:s'),
+        ]);
+
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar('Comentó en el Pull Request #' . $id, 'pull_request', $id);
+
+        return redirect()->to(base_url('/pull-requests/detalle/' . $id))
+                            ->with('success', 'Comentario agregado correctamente.');
     }
 }

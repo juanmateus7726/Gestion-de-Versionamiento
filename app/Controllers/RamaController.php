@@ -1,34 +1,12 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Controllers/RamaController.php
-|==========================================================================
-| Controla la creación manual de ramas dentro de un repositorio.
-|
-| FLUJO:
-|   Detalle del repositorio → clic en "+ Nueva Rama"
-|         ↓
-|   GET /ramas/crear/{id_repositorio} → crear() → muestra formulario
-|         ↓
-|   Escribe el nombre de la rama y envía
-|         ↓
-|   POST /ramas/guardar → guardar() → valida y guarda en BD
-|                                   → registra actividad
-|                                   → redirige al detalle del repositorio
-|
-| CONEXIÓN CON OTROS ARCHIVOS:
-|   ← Routes.php
-|   ← RepositorioModel.php  (verifica que el repo sea del usuario)
-|   ← RamaModel.php         (guarda la nueva rama)
-|   → ramas/crear.php       (vista del formulario)
-|==========================================================================
-*/
+
 
 namespace App\Controllers;
 
 use App\Models\RamaModel;
 use App\Models\RepositorioModel;
+use App\Models\ActividadModel;
 
 class RamaController extends BaseController
 {
@@ -40,13 +18,7 @@ class RamaController extends BaseController
         return null;
     }
 
-    /*
-    |==========================================================================
-    | crear($id_repositorio) — Mostrar formulario de nueva rama
-    |==========================================================================
-    | GET /ramas/crear/{id_repositorio}
-    |==========================================================================
-    */
+
     public function crear(int $id_repositorio)
     {
         $redir = $this->verificarSesion();
@@ -56,10 +28,17 @@ class RamaController extends BaseController
         $repositorio = $repoModel->find($id_repositorio);
 
         // Verificar que el repositorio existe y le pertenece al usuario
-        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
-            return redirect()->to(base_url('/repositorios'))
-                             ->with('error', 'Repositorio no encontrado.');
-        }
+        $id_usuario = (int) session()->get('id_usuario');
+$esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+$colaboradorModel = new \App\Models\ColaboradorModel();
+$rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $repositorio['id_repositorio']) : null;
+
+if (!$repositorio || (!$esDueno && $rolEnRepo !== 'colaborador')) {
+    return redirect()->to(base_url('/repositorios'))
+                     ->with('error', 'No tienes permiso para crear ramas aquí.');
+}
+
 
         $datos = [
             'title'       => 'Nueva Rama — Git',
@@ -69,18 +48,7 @@ class RamaController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | guardar() — Procesar el formulario de nueva rama
-    |==========================================================================
-    | POST /ramas/guardar
-    |
-    | VALIDACIONES:
-    |   - Nombre no puede estar vacío
-    |   - Nombre no puede contener espacios (convención Git)
-    |   - No puede existir ya una rama con ese nombre en el mismo repositorio
-    |==========================================================================
-    */
+
     public function guardar()
     {
         $redir = $this->verificarSesion();
@@ -93,9 +61,16 @@ class RamaController extends BaseController
         $repositorio = $repoModel->find($id_repositorio);
 
         // Verificar que el repositorio existe y le pertenece al usuario
-        if (!$repositorio || $repositorio['id_usuario'] != session()->get('id_usuario')) {
-            return redirect()->to(base_url('/repositorios'));
-        }
+        $id_usuario = (int) session()->get('id_usuario');
+$esDueno    = $repositorio && $repositorio['id_usuario'] == $id_usuario;
+
+$colaboradorModel = new \App\Models\ColaboradorModel();
+$rolEnRepo        = $repositorio ? $colaboradorModel->obtenerRolEnRepo($id_usuario, $id_repositorio) : null;
+
+if (!$repositorio || (!$esDueno && $rolEnRepo !== 'colaborador')) {
+    return redirect()->to(base_url('/repositorios'))
+                     ->with('error', 'No tienes permiso para crear ramas aquí.');
+}
 
         $url_crear = base_url('/ramas/crear/' . $id_repositorio);
 
@@ -129,10 +104,16 @@ class RamaController extends BaseController
         $ramaModel->insert([
             'id_repositorio' => $id_repositorio,
             'nombre'         => $nombre,
-            'es_principal'   => 0, // las ramas manuales NO son la rama principal
+            'es_principal'   => 0,
             'fecha_creacion' => date('Y-m-d H:i:s'),
         ]);
 
+        $actividadModel = new ActividadModel();
+        $actividadModel->registrar(
+            'Creó la rama "' . $nombre . '" en "' . $repositorio['nombre'] . '"',
+            'rama',
+            $id_repositorio
+        );
 
         return redirect()->to(base_url('/repositorios/detalle/' . $id_repositorio))
                          ->with('success', "Rama '{$nombre}' creada correctamente.");

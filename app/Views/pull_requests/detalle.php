@@ -128,6 +128,65 @@ $badgeIcon = match($pr['estado']) {
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>
+            <!-- Actividad del PR: revisiones y comentarios (RF-06) -->
+            <div class="card card-custom p-3 mt-4">
+                <h6 class="mb-3 text-muted small text-uppercase section-header">
+                    <i class="bi bi-journal-check me-1"></i> Actividad del PR
+                </h6>
+
+                <?php if (empty($revisiones)): ?>
+                    <p class="text-muted small mb-2">
+                        <i class="bi bi-info-circle me-1"></i> Aún no hay revisiones ni comentarios.
+                    </p>
+                <?php else: ?>
+                    <?php foreach ($revisiones as $i => $rev): ?>
+                        <?php
+                        $avatarClass = match($rev['decision']) {
+                            'aprobado'   => 'avatar-blue',
+                            'rechazado'  => 'avatar-admin',
+                            default      => 'bg-secondary',
+                        };
+                        ?>
+                        <div class="d-flex align-items-start gap-3 <?= $i < count($revisiones) - 1 ? 'mb-3 pb-3 border-bottom border-secondary' : 'mb-3' ?>">
+                            <div class="avatar avatar-sm <?= $avatarClass ?>">
+                                <?= strtoupper(substr((string) $rev['nombre_revisor'], 0, 1)) ?>
+                            </div>
+                            <div class="flex-grow-1">
+                                <div>
+                                    <strong><?= esc($rev['nombre_revisor']) ?></strong>
+                                    <?php if ($rev['decision'] === 'aprobado'): ?>
+                                        <span class="badge badge-pr-aprobado ms-2">aprobó</span>
+                                    <?php elseif ($rev['decision'] === 'rechazado'): ?>
+                                        <span class="badge badge-pr-rechazado ms-2">rechazó</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-secondary ms-2">comentó</span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!empty($rev['comentario'])): ?>
+                                    <div class="mt-1 p-2 rounded small" style="background:#21262d; border:1px solid #30363d;">
+                                        <?= nl2br(esc($rev['comentario'])) ?>
+                                    </div>
+                                <?php endif; ?>
+                                <small class="text-muted"><?= $rev['fecha'] ?></small>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+
+                <?php if ($pr['estado'] !== 'fusionado' && $pr['estado'] !== 'rechazado'): ?>
+                    <div class="pt-3 border-top border-secondary">
+                        <form action="<?= base_url('/pull-requests/comentar/' . $pr['id_pull_request']) ?>" method="POST">
+                            <?= csrf_field() ?>
+                            <label class="form-label small fw-semibold text-muted">Dejar un comentario</label>
+                            <textarea name="comentario" class="form-control mb-2" rows="2"
+                                      placeholder="Escribe un comentario..."></textarea>
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-chat-text me-1"></i> Comentar
+                            </button>
+                        </form>
+                    </div>
+                <?php endif; ?>
+            </div>
         </div>
 
     </div>

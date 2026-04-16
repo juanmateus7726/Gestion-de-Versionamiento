@@ -64,16 +64,19 @@
 
             <!-- Rol -->
             <div style="width:120px">
-                <?php if ($u['rol'] === 'admin'): ?>
-                    <span class="badge px-2 py-1 badge-pr-conflicto">
-                        <i class="bi bi-shield-check me-1"></i>Admin
-                    </span>
-                <?php else: ?>
-                    <span class="badge px-2 py-1"
-                          style="background:#21262d; border:1px solid #30363d; color:#8b949e">
-                        <i class="bi bi-person me-1"></i>Usuario
-                    </span>
-                <?php endif; ?>
+                <?php
+$rolBadge = match($u['rol']) {
+    'admin'        => ['class' => 'badge-pr-conflicto',              'icon' => 'shield-check',  'label' => 'Admin'],
+    'desarrollador'=> ['class' => 'bg-primary',                      'icon' => 'code-slash',    'label' => 'Desarrollador'],
+    'revisor'      => ['class' => 'bg-warning text-dark',            'icon' => 'eye',           'label' => 'Revisor'],
+    'visitante'    => ['class' => 'bg-secondary',                    'icon' => 'binoculars',    'label' => 'Visitante'],
+    default        => ['class' => 'bg-secondary',                    'icon' => 'person',        'label' => $u['rol']],
+};
+?>
+<span class="badge px-2 py-1 <?= $rolBadge['class'] ?>">
+    <i class="bi bi-<?= $rolBadge['icon'] ?> me-1"></i><?= $rolBadge['label'] ?>
+</span>
+
             </div>
 
             <!-- Fecha -->
@@ -85,20 +88,39 @@
             <div style="width:180px" class="d-flex gap-2">
                 <?php if (!$esMiCuenta): ?>
                     <?php if ($u['rol'] !== 'admin'): ?>
-                        <a href="<?= base_url('/usuarios/hacer-admin/' . $u['id_usuario']) ?>"
-                           class="btn btn-sm btn-outline-warning"
-                           title="Promover a administrador"
-                           onclick="return confirm('¿Promover a administrador a <?= esc($u['nombre']) ?>?')">
-                            <i class="bi bi-shield-plus"></i>
-                        </a>
-                    <?php else: ?>
-                        <a href="<?= base_url('/usuarios/quitar-admin/' . $u['id_usuario']) ?>"
-                           class="btn btn-sm btn-outline-secondary"
-                           title="Quitar rol de admin"
-                           onclick="return confirm('¿Quitar rol de admin a <?= esc($u['nombre']) ?>?')">
-                            <i class="bi bi-shield-minus"></i>
-                        </a>
-                    <?php endif; ?>
+    <a href="<?= base_url('/usuarios/hacer-admin/' . $u['id_usuario']) ?>"
+       class="btn btn-sm btn-outline-warning"
+       title="Hacer admin"
+       onclick="return confirm('¿Promover a administrador a <?= esc($u['nombre']) ?>?')">
+        <i class="bi bi-shield-plus"></i>
+    </a>
+<?php else: ?>
+    <a href="<?= base_url('/usuarios/quitar-admin/' . $u['id_usuario']) ?>"
+       class="btn btn-sm btn-outline-secondary"
+       title="Quitar admin"
+       onclick="return confirm('¿Quitar rol de admin a <?= esc($u['nombre']) ?>?')">
+        <i class="bi bi-shield-minus"></i>
+    </a>
+<?php endif; ?>
+
+<?php if (!in_array($u['rol'], ['admin', 'revisor'])): ?>
+    <a href="<?= base_url('/usuarios/hacer-revisor/' . $u['id_usuario']) ?>"
+       class="btn btn-sm btn-outline-info"
+       title="Hacer revisor"
+       onclick="return confirm('¿Hacer revisor a <?= esc($u['nombre']) ?>?')">
+        <i class="bi bi-eye"></i>
+    </a>
+<?php endif; ?>
+
+<?php if ($u['rol'] !== 'visitante'  && $u['rol'] !== 'admin'): ?>
+    <a href="<?= base_url('/usuarios/hacer-visitante/' . $u['id_usuario']) ?>"
+       class="btn btn-sm btn-outline-secondary"
+       title="Hacer visitante"
+       onclick="return confirm('¿Cambiar a visitante a <?= esc($u['nombre']) ?>?')">
+        <i class="bi bi-binoculars"></i>
+    </a>
+<?php endif; ?>
+
 
                     <?php if ($u['estado']): ?>
                         <a href="<?= base_url('/usuarios/deshabilitar/' . $u['id_usuario']) ?>"

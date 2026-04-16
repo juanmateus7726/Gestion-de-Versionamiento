@@ -1,37 +1,12 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Controllers/UsuarioController.php
-|==========================================================================
-| Gestión completa de usuarios (RF-01).
-|
-| MÉTODOS PÚBLICOS:
-|   registro()   → GET  /registro      → muestra el formulario de registro
-|   registrar()  → POST /registro      → guarda el nuevo usuario con hash bcrypt
-|   index()      → GET  /usuarios      → lista todos los usuarios (ADMIN)
-|   hacerAdmin() → GET  /usuarios/hacer-admin/{id} → asigna rol admin (ADMIN)
-|   eliminar()   → GET  /usuarios/eliminar/{id}     → elimina usuario (ADMIN)
-|
-| REGLAS DE SEGURIDAD:
-|   - registro/registrar: accesible sin sesión (desde la pantalla de login)
-|   - index/hacerAdmin/eliminar: requieren sesión + rol 'admin'
-|   - Un admin NO puede eliminarse a sí mismo
-|   - Las contraseñas se almacenan con password_hash() bcrypt (RNF-01)
-|==========================================================================
-*/
-
 namespace App\Controllers;
 
 use App\Models\UsuarioModel;
 
 class UsuarioController extends BaseController
 {
-    /*
-    |----------------------------------------------------------------------
-    | verificarAdmin() — Seguridad: solo admins pasan
-    |----------------------------------------------------------------------
-    */
+
     private function verificarAdmin()
     {
         if (!session()->get('logueado')) {
@@ -44,14 +19,7 @@ class UsuarioController extends BaseController
         return null;
     }
 
-    /*
-    |==========================================================================
-    | registro() — Mostrar formulario de registro
-    |==========================================================================
-    | GET /registro
-    | Accesible sin sesión. Si ya está logueado lo manda al dashboard.
-    |==========================================================================
-    */
+
     public function registro()
     {
         if (session()->get('logueado')) {
@@ -60,23 +28,7 @@ class UsuarioController extends BaseController
         return view('auth/registro');
     }
 
-    /*
-    |==========================================================================
-    | registrar() — Procesar el formulario de registro
-    |==========================================================================
-    | POST /registro
-    |
-    | VALIDACIONES:
-    |   - Nombre no vacío
-    |   - Correo válido y no registrado previamente
-    |   - Contraseña mínimo 6 caracteres
-    |   - Confirmación de contraseña coincide
-    |
-    | SEGURIDAD:
-    |   - password_hash($contrasena, PASSWORD_BCRYPT) → hash bcrypt (RNF-01)
-    |   - El rol siempre se asigna como 'usuario' (nunca admin por registro)
-    |==========================================================================
-    */
+
     public function registrar()
     {
         if (session()->get('logueado')) {
@@ -131,7 +83,7 @@ class UsuarioController extends BaseController
             'nombre'         => $nombre,
             'correo'         => $correo,
             'contrasena'     => password_hash($contrasena, PASSWORD_BCRYPT),
-            'rol'            => 'usuario',
+            'rol'            => 'desarrollador',
             'estado'         => 1,
             'fecha_registro' => date('Y-m-d H:i:s'),
         ]);
@@ -140,13 +92,7 @@ class UsuarioController extends BaseController
                          ->with('success', '¡Cuenta creada! Ya puedes iniciar sesión.');
     }
 
-    /*
-    |==========================================================================
-    | index() — Listar todos los usuarios (ADMIN)
-    |==========================================================================
-    | GET /usuarios
-    |==========================================================================
-    */
+
     public function index()
     {
         $redir = $this->verificarAdmin();
@@ -163,13 +109,7 @@ class UsuarioController extends BaseController
         return view('layouts/main', $datos);
     }
 
-    /*
-    |==========================================================================
-    | hacerAdmin($id) — Promover usuario a administrador (ADMIN)
-    |==========================================================================
-    | GET /usuarios/hacer-admin/{id}
-    |==========================================================================
-    */
+
     public function hacerAdmin(int $id)
     {
         $redir = $this->verificarAdmin();
@@ -194,13 +134,7 @@ class UsuarioController extends BaseController
                          ->with('success', "'{$usuario['nombre']}' ahora es administrador.");
     }
 
-    /*
-    |==========================================================================
-    | quitarAdmin($id) — Quitar rol de admin (ADMIN)
-    |==========================================================================
-    | GET /usuarios/quitar-admin/{id}
-    |==========================================================================
-    */
+
     public function quitarAdmin(int $id)
     {
         $redir = $this->verificarAdmin();
@@ -220,22 +154,13 @@ class UsuarioController extends BaseController
                              ->with('error', 'Usuario no encontrado.');
         }
 
-        $model->update($id, ['rol' => 'usuario']);
+        $model->update($id, ['rol' => 'desarrollador']);
 
         return redirect()->to(base_url('/usuarios'))
                          ->with('success', "'{$usuario['nombre']}' ya no es administrador.");
     }
 
-    /*
-    |==========================================================================
-    | deshabilitar($id) — Deshabilitar usuario (ADMIN)
-    |==========================================================================
-    | GET /usuarios/deshabilitar/{id}
-    |
-    | Pone activo = 0. El usuario no podrá iniciar sesión.
-    | REGLA: un admin no puede deshabilitarse a sí mismo.
-    |==========================================================================
-    */
+
     public function deshabilitar(int $id)
     {
         $redir = $this->verificarAdmin();
@@ -265,13 +190,7 @@ class UsuarioController extends BaseController
                          ->with('success', "Usuario '{$usuario['nombre']}' deshabilitado. No podrá iniciar sesión.");
     }
 
-    /*
-    |==========================================================================
-    | habilitar($id) — Reactivar usuario (ADMIN)
-    |==========================================================================
-    | GET /usuarios/habilitar/{id}
-    |==========================================================================
-    */
+
     public function habilitar(int $id)
     {
         $redir = $this->verificarAdmin();
@@ -295,4 +214,53 @@ class UsuarioController extends BaseController
         return redirect()->to(base_url('/usuarios'))
                          ->with('success', "Usuario '{$usuario['nombre']}' habilitado correctamente.");
     }
+
+    public function hacerRevisor(int $id)
+{
+    $redir = $this->verificarAdmin();
+    if ($redir) return $redir;
+
+    $model   = new UsuarioModel();
+    $usuario = $model->find($id);
+
+    if (!$usuario) {
+        return redirect()->to(base_url('/usuarios'))
+                         ->with('error', 'Usuario no encontrado.');
+    }
+
+    if ($usuario['rol'] === 'revisor') {
+        return redirect()->to(base_url('/usuarios'))
+                         ->with('error', 'Ese usuario ya es revisor.');
+    }
+
+    $model->update($id, ['rol' => 'revisor']);
+
+    return redirect()->to(base_url('/usuarios'))
+                     ->with('success', "'{$usuario['nombre']}' ahora es revisor.");
+}
+
+public function hacerVisitante(int $id)
+{
+    $redir = $this->verificarAdmin();
+    if ($redir) return $redir;
+
+    if ($id === (int) session()->get('id_usuario')) {
+        return redirect()->to(base_url('/usuarios'))
+                         ->with('error', 'No puedes cambiar tu propio rol.');
+    }
+
+    $model   = new UsuarioModel();
+    $usuario = $model->find($id);
+
+    if (!$usuario) {
+        return redirect()->to(base_url('/usuarios'))
+                         ->with('error', 'Usuario no encontrado.');
+    }
+
+    $model->update($id, ['rol' => 'visitante']);
+
+    return redirect()->to(base_url('/usuarios'))
+                     ->with('success', "'{$usuario['nombre']}' ahora es visitante.");
+}
+
 }

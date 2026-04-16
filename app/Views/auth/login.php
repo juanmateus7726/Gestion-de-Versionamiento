@@ -92,6 +92,13 @@
                     Crear cuenta nueva
                 </a>
             </small>
+            <div class="mt-2">
+                <small class="text-muted">
+                    <a href="<?= base_url('/publico') ?>" class="text-muted">
+                        <i class="bi bi-globe2 me-1"></i> Ver repositorios públicos sin iniciar sesión
+                    </a>
+                </small>
+            </div>
         </div>
 
     </div>

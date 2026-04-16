@@ -86,6 +86,9 @@ $routes->get('/dashboard', 'DashboardController::index');
 // Controller: app/Controllers/RepositorioController.php
 // ==========================================================================
 
+// GET /publico → repositorios públicos sin necesidad de login (visitante)
+$routes->get('/publico', 'RepositorioController::publico');
+
 // GET /repositorios → lista todos los repositorios del usuario logueado
 $routes->get('/repositorios', 'RepositorioController::index');
 
@@ -100,6 +103,10 @@ $routes->post('/repositorios/guardar', 'RepositorioController::guardar');
 // Ejemplo: /repositorios/detalle/3 → llama a detalle(3)
 $routes->get('/repositorios/detalle/(:num)', 'RepositorioController::detalle/$1');
 
+// GET /repositorios/editar/{id} → muestra formulario de edición
+$routes->get('/repositorios/editar/(:num)',       'RepositorioController::editar/$1');
+// POST /repositorios/actualizar/{id} → guarda los cambios del repositorio
+$routes->post('/repositorios/actualizar/(:num)', 'RepositorioController::actualizar/$1');
 // GET /repositorios/eliminar/{id} → elimina un repositorio por su ID
 $routes->get('/repositorios/eliminar/(:num)', 'RepositorioController::eliminar/$1');
 
@@ -162,3 +169,19 @@ $routes->get('/pull-requests/fusionar/(:num)', 'PullRequestController::fusionar/
 
 // GET /pull-requests/resolver/{id} → resuelve conflicto manualmente (RF-10)
 $routes->get('/pull-requests/resolver/(:num)', 'PullRequestController::resolver/$1');
+
+// POST /pull-requests/comentar/{id} → deja un comentario en el PR (RF-06)
+$routes->post('/pull-requests/comentar/(:num)', 'PullRequestController::comentar/$1');
+
+$routes->get('/usuarios/hacer-revisor/(:num)', 'UsuarioController::hacerRevisor/$1');
+
+$routes->get('/usuarios/hacer-visitante/(:num)', 'UsuarioController::hacerVisitante/$1');
+
+
+// ==========================================================================
+// MÓDULO: COLABORADORES
+// Controller: app/Controllers/ColaboradorController.php
+// ==========================================================================
+$routes->get('/colaboradores/(:num)',          'ColaboradorController::index/$1');
+$routes->post('/colaboradores/agregar',        'ColaboradorController::agregar');
+$routes->get('/colaboradores/eliminar/(:num)', 'ColaboradorController::eliminar/$1');

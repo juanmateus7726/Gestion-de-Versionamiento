@@ -1,40 +1,15 @@
 <?php
 
-/*
-|==========================================================================
-| ARCHIVO: app/Controllers/DashboardController.php
-|==========================================================================
-| ¿QUÉ HACE?
-| Controla el panel de control principal del sistema.
-| Solo usuarios con sesión activa pueden verlo.
-|
-| CONEXIÓN CON OTROS ARCHIVOS:
-|   ← Routes.php            (define que GET /dashboard ejecuta index())
-|   → layouts/main.php      (layout base con navbar y sidebar)
-|   → dashboard/index.php   (vista del panel de control)
-|==========================================================================
-*/
 
 namespace App\Controllers;
 
 use App\Models\RepositorioModel;
 use App\Models\CommitModel;
 use App\Models\PullRequestModel;
+use App\Models\ActividadModel;
 
 class DashboardController extends BaseController
 {
-    /*
-    |==========================================================================
-    | index() — Mostrar el panel de control
-    |==========================================================================
-    | ¿CUÁNDO SE EJECUTA? GET /dashboard (después del login exitoso)
-    |
-    | ¿QUÉ HACE?
-    |   1. Verifica que haya sesión activa (seguridad)
-    |   2. Lee la información del usuario desde la sesión
-    |   3. Carga la vista del panel con esa información
-    |==========================================================================
-    */
     public function index()
     {
         // Verificación de seguridad: si no hay sesión, al login
@@ -57,14 +32,18 @@ class DashboardController extends BaseController
         $prModel    = new PullRequestModel();
         $total_prs  = $prModel->where('id_usuario', $id_usuario)->countAllResults();
 
+        $actividadModel   = new ActividadModel();
+        $actividad_reciente = $actividadModel->obtenerPorUsuario($id_usuario, 8);
+
         $datos = [
-            'title'         => 'Dashboard — Git',
-            'nombre'        => session()->get('nombre'),
-            'correo'        => session()->get('correo'),
-            'rol'           => session()->get('rol'),
-            'total_repos'   => $total_repos,
-            'total_commits' => $total_commits,
-            'total_prs'     => $total_prs,
+            'title'              => 'Dashboard — Git',
+            'nombre'             => session()->get('nombre'),
+            'correo'             => session()->get('correo'),
+            'rol'                => session()->get('rol'),
+            'total_repos'        => $total_repos,
+            'total_commits'      => $total_commits,
+            'total_prs'          => $total_prs,
+            'actividad_reciente' => $actividad_reciente,
         ];
 
         $datos['content'] = view('dashboard/index', $datos);
